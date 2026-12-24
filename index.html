@@ -141,6 +141,21 @@
       .session-box { flex-wrap: wrap; justify-content: flex-start; }
       .hero-grid, .stages-2x2, .grid-2, .grid-3 { grid-template-columns: 1fr; }
     }
+    @media (max-width: 960px) {
+      .brand { flex: 1 1 100%; }
+      .session-box { flex: 1 1 100%; flex-shrink: 1; min-width: 0; }
+      .uni-tag { white-space: normal; }
+      .brand h1 { font-size: 1.3rem; overflow-wrap: anywhere; }
+    }
+    .stage-bar { display: none; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    .stage-bar strong { color: var(--accent); }
+    .stage-back-bottom { display: none; width: 100%; padding: 12px; }
+    @media screen {
+      #appSection:not(.in-stage) #tabForm { display: none !important; }
+      #appSection.in-stage .stage-bar { display: flex; }
+      #appSection.in-stage .stage-back-bottom { display: block; }
+      #appSection.in-stage #mainNavTabs, #appSection.in-stage #stageCards { display: none; }
+    }
     @media print { .no-print { display: none !important; } body { background: #fff; color: #1d1e22; } }
   </style>
 </head>
@@ -275,6 +290,11 @@
         <button type="button" class="nav-tab" data-tab="tabRef" data-i18n="tab_ref"></button>
         <button type="button" class="nav-tab" data-tab="tabFaq" data-i18n="faq_title"></button>
       </nav>
+
+      <div class="stage-bar no-print">
+        <button type="button" class="secondary stage-back">← <span data-i18n="back_btn"></span></button>
+        <strong id="stageTitle"></strong>
+      </div>
 
       <section class="card">
         <div class="toolbar no-print">
@@ -446,6 +466,8 @@
           </div>
         </section>
       </div>
+
+      <button type="button" class="secondary stage-back stage-back-bottom no-print">← <span data-i18n="back_btn"></span></button>
 
       <div id="tabSchedule" class="hidden">
         <section class="card">
@@ -1049,25 +1071,30 @@
       });
       const stageDict = dict().stage_desc || I18N.uz.stage_desc;
       $("stageInfoBox").textContent = stageDict[cur] || stageDict[STAGES[0]];
+      $("stageTitle").textContent = t("st" + (STAGES.indexOf(cur) + 1) + "_opt");
       syncActiveSelectLabel(cur);
     }
 
-    function fillStageFields(card, stageKey, forceLangPreset = false) {
+    function fillStageFields(card, stageKey) {
       const d = (card && card.data) || {};
       const normalized = normalizeStage(stageKey);
-      const bucket = getStageBucket(d.stages, normalized) || {};
-      const preset = (STAGE_FULL[normalized] && (STAGE_FULL[normalized][state.lang] || STAGE_FULL[normalized].uz)) || {};
+      const saved = getStageBucket(d.stages, normalized) || (d.stage && normalizeStage(d.stage) === normalized ? d : {});
+      const all = STAGE_FULL[normalized] || {};
+      const preset = all[state.lang] || all.uz || {};
       for (let i = 1; i <= 9; i++) {
         const key = "p" + i;
-        $("p" + i).value = forceLangPreset ? (preset[key] || "") : (preset[key] || bucket[key] || d[key] || "");
+        const text = (saved[key] || "").trim();
+        const isTemplate = Object.values(all).some((x) => x[key] === text);
+        $(key).value = text && !isTemplate ? saved[key] : (preset[key] || "");
       }
+      state.stage = normalized;
     }
 
     function saveCurrentStageToMemory() {
       if (!state.activeCardId) return;
       const card = state.cards.find((c) => c.id === state.activeCardId);
       if (!card) return;
-      const currentStage = normalizeStage($("stageSelect").value);
+      const currentStage = state.stage || normalizeStage($("stageSelect").value);
       card.data = card.data || {};
       card.data.stages = card.data.stages || {};
       const bucket = {};
@@ -1081,13 +1108,27 @@
       const normalized = normalizeStage(newStage);
       $("stageSelect").value = normalized;
       const activeCard = state.cards.find((c) => c.id === state.activeCardId) || null;
-      fillStageFields(activeCard, normalized, true);
+      fillStageFields(activeCard, normalized);
       highlightStage();
-      if (shouldScroll) {
-        setActiveTab("tabForm", false);
-        $("parts3to9Card").scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+      if (shouldScroll) openStageScreen();
     }
+
+    function openStageScreen() {
+      setActiveTab("tabForm", false);
+      if (!history.state?.stageScreen) history.pushState({ stageScreen: true }, "");
+      $("appSection").classList.add("in-stage");
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+
+    function closeStageScreen() {
+      $("appSection").classList.remove("in-stage");
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+
+    window.addEventListener("popstate", (e) => {
+      if (e.state?.stageScreen) $("appSection").classList.add("in-stage");
+      else closeStageScreen();
+    });
 
     function renderFaq() {
       const html = t("faq").map(([q, a]) => `
@@ -1107,6 +1148,7 @@
     };
 
     function applyLanguage(lang) {
+      saveCurrentStageToMemory();
       state.lang = ["uz", "ru", "en"].includes(lang) ? lang : "uz";
       localStorage.setItem("npuu_lang", state.lang);
       document.documentElement.lang = state.lang === "uz" ? "uz-Latn" : state.lang;
@@ -1122,7 +1164,7 @@
       highlightStage();
       const curStage = normalizeStage($("stageSelect").value);
       const activeCard = state.cards.find((c) => c.id === state.activeCardId) || null;
-      fillStageFields(activeCard, curStage, true);
+      fillStageFields(activeCard, curStage);
       if (state.profile) applyRoleBadge();
       renderPublicRequests();
     }
@@ -1173,7 +1215,7 @@
       const chks = d.checks || {};
       CHK_IDS.forEach((id) => { if ($(id)) $(id).checked = !!chks[id]; });
       renderTablesContent(d.tables || null);
-      fillStageFields(card, st, true);
+      fillStageFields(card, st);
       highlightStage();
     }
 
@@ -1287,6 +1329,10 @@
     $("toggleRulesBtn").addEventListener("click", () => $("rulesCard").classList.toggle("hidden"));
     $("toggleUidBtn").addEventListener("click", () => { if (isPedagog()) $("uidDrawer").classList.toggle("hidden"); });
 
+    document.querySelectorAll(".stage-back").forEach((b) => b.addEventListener("click", () => {
+      if (history.state?.stageScreen) history.back(); else closeStageScreen();
+    }));
+
     $("mainNavTabs").addEventListener("click", (e) => {
       const btn = e.target.closest(".nav-tab");
       if (!btn || !btn.dataset.tab) return;
@@ -1309,7 +1355,7 @@
       if (error) showStatus($("authStatus"), error.message, true);
     });
 
-    $("logoutBtn").addEventListener("click", async () => { await sb.auth.signOut(); state.profile = null; state.activeCardId = null; await syncSession(null); });
+    $("logoutBtn").addEventListener("click", async () => { await sb.auth.signOut(); closeStageScreen(); state.profile = null; state.activeCardId = null; await syncSession(null); });
     $("cardSelect").addEventListener("change", (e) => { state.activeCardId = e.target.value; fillForm(state.cards.find((c) => c.id === state.activeCardId) || null); });
     $("newCardBtn").addEventListener("click", () => { if (!isPedagog()) return; state.activeCardId = null; fillForm(null); $("studentName").focus(); });
     $("saveBtn").addEventListener("click", saveCard);
