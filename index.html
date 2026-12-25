@@ -151,10 +151,12 @@
     .stage-bar strong { color: var(--accent); }
     .stage-back-bottom { display: none; width: 100%; padding: 12px; }
     @media screen {
-      #appSection:not(.in-stage) #tabForm { display: none !important; }
-      #appSection.in-stage .stage-bar { display: flex; }
-      #appSection.in-stage .stage-back-bottom { display: block; }
-      #appSection.in-stage #mainNavTabs, #appSection.in-stage #stageCards { display: none; }
+      #appSection:not([data-screen]) :is(#tabForm, #tabSchedule, #tabRef, #tabFaq) { display: none !important; }
+      #appSection[data-screen] .stage-bar { display: flex; }
+      #appSection[data-screen] .stage-back-bottom { display: block; position: fixed; left: 14px; bottom: calc(18px + env(safe-area-inset-bottom)); width: auto; z-index: 50; padding: 13px 20px; font-size: 0.95rem; box-shadow: 0 4px 14px rgba(0,0,0,0.28); }
+      #appSection[data-screen] :is(#mainNavTabs, #stageCards) { display: none; }
+      #appSection:is([data-screen="tabSchedule"], [data-screen="tabRef"], [data-screen="tabFaq"]) #stageInfoBox { display: none; }
+      #appSection:is([data-screen="tabRef"], [data-screen="tabFaq"]) #mainCard { display: none; }
     }
     @media print { .no-print { display: none !important; } body { background: #fff; color: #1d1e22; } }
   </style>
@@ -296,7 +298,7 @@
         <strong id="stageTitle"></strong>
       </div>
 
-      <section class="card">
+      <section class="card" id="mainCard">
         <div class="toolbar no-print">
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1;">
             <label for="cardSelect" style="margin:0;" data-i18n="profile_select"></label>
@@ -467,8 +469,6 @@
         </section>
       </div>
 
-      <button type="button" class="secondary stage-back stage-back-bottom no-print">← <span data-i18n="back_btn"></span></button>
-
       <div id="tabSchedule" class="hidden">
         <section class="card">
           <h2 class="doc-title" style="margin-top:0;color:var(--accent);" data-i18n="sched_title"></h2>
@@ -506,6 +506,8 @@
           <div class="faq-list" id="faqListApp"></div>
         </section>
       </div>
+      <button type="button" class="secondary stage-back stage-back-bottom no-print">← <span data-i18n="back_btn"></span></button>
+
     </main>
 
     <div class="no-print" style="margin-top:18px;">
@@ -1071,7 +1073,7 @@
       });
       const stageDict = dict().stage_desc || I18N.uz.stage_desc;
       $("stageInfoBox").textContent = stageDict[cur] || stageDict[STAGES[0]];
-      $("stageTitle").textContent = t("st" + (STAGES.indexOf(cur) + 1) + "_opt");
+      updateScreenTitle();
       syncActiveSelectLabel(cur);
     }
 
@@ -1113,22 +1115,31 @@
       if (shouldScroll) openStageScreen();
     }
 
-    function openStageScreen() {
-      setActiveTab("tabForm", false);
-      if (!history.state?.stageScreen) history.pushState({ stageScreen: true }, "");
-      $("appSection").classList.add("in-stage");
+    function updateScreenTitle() {
+      const screen = $("appSection").dataset.screen;
+      const titles = { tabSchedule: "tab_sched", tabRef: "tab_ref", tabFaq: "faq_title" };
+      const stageNo = STAGES.indexOf(normalizeStage($("stageSelect").value)) + 1;
+      $("stageTitle").textContent = t(titles[screen] || "st" + stageNo + "_opt");
+    }
+
+    function showScreen(tabId) {
+      if (tabId) $("appSection").dataset.screen = tabId;
+      else delete $("appSection").dataset.screen;
+      setActiveTab(tabId || "tabForm", false);
+      updateScreenTitle();
       window.scrollTo({ top: 0, behavior: "instant" });
     }
 
-    function closeStageScreen() {
-      $("appSection").classList.remove("in-stage");
-      window.scrollTo({ top: 0, behavior: "instant" });
+    function openScreen(tabId) {
+      if (!history.state?.screen) history.pushState({ screen: tabId }, "");
+      else history.replaceState({ screen: tabId }, "");
+      showScreen(tabId);
     }
 
-    window.addEventListener("popstate", (e) => {
-      if (e.state?.stageScreen) $("appSection").classList.add("in-stage");
-      else closeStageScreen();
-    });
+    function openStageScreen() { openScreen("tabForm"); }
+    function closeStageScreen() { showScreen(null); }
+
+    window.addEventListener("popstate", (e) => showScreen(e.state?.screen || null));
 
     function renderFaq() {
       const html = t("faq").map(([q, a]) => `
@@ -1330,13 +1341,13 @@
     $("toggleUidBtn").addEventListener("click", () => { if (isPedagog()) $("uidDrawer").classList.toggle("hidden"); });
 
     document.querySelectorAll(".stage-back").forEach((b) => b.addEventListener("click", () => {
-      if (history.state?.stageScreen) history.back(); else closeStageScreen();
+      if (history.state?.screen) history.back(); else closeStageScreen();
     }));
 
     $("mainNavTabs").addEventListener("click", (e) => {
       const btn = e.target.closest(".nav-tab");
       if (!btn || !btn.dataset.tab) return;
-      setActiveTab(btn.dataset.tab, true);
+      openScreen(btn.dataset.tab);
     });
 
     document.querySelectorAll("#stageCards .stage-tile").forEach((tile) => {
